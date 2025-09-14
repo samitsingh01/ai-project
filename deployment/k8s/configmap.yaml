@@ -1,0 +1,25 @@
+# deployment/k8s/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: smart-support-config
+  namespace: smart-support
+data:
+  # AWS Configuration
+  AWS_REGION: "us-east-1"
+  BEDROCK_MODEL_ID: "anthropic.claude-v2"
+  
+  # Database Configuration
+  CHROMA_HOST: "vector-db-service"
+  CHROMA_PORT: "8000"
+  CHROMA_URL: "http://vector-db-service:8000"
+  
+  # API Configuration
+  API_HOST: "0.0.0.0"
+  API_PORT: "8002"
+  RAG_SERVICE_URL: "http://rag-service:8001"
+  CORS_ORIGINS: "http://frontend-service:3000,https://your-domain.com"
+  
+  # Frontend Configuration
+  REACT_APP_API_URL: "http://api-gateway-service:8002"
+  REACT_APP_ENV: "production"

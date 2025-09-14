@@ -1,0 +1,142 @@
+# docker-compose.t2-large.yml - Optimized for t2.large (2 vCPU, 8GB RAM)
+version: '3.8'
+
+services:
+  # Vector Database Service - Lightweight
+  vector-db:
+    build: ./vector-db
+    container_name: smart-support-vectordb
+    ports:
+      - "8000:8000"
+    volumes:
+      - vector_data:/chroma/data
+    environment:
+      - CHROMA_HOST=0.0.0.0
+      - CHROMA_PORT=8000
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - smart-support-network
+
+  # RAG Processing Service - Memory optimized
+  rag-service:
+    build: ./rag-service
+    container_name: smart-support-rag
+    ports:
+      - "8001:8001"
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - CHROMA_URL=http://vector-db:8000
+      - BEDROCK_MODEL_ID=${BEDROCK_MODEL_ID:-anthropic.claude-v2}
+      - SENTENCE_TRANSFORMERS_HOME=/tmp/models
+      - HF_HOME=/tmp/hf_cache
+    deploy:
+      resources:
+        limits:
+          memory: 2.5G
+          cpus: '1.0'
+        reservations:
+          memory: 1G
+          cpus: '0.5'
+    depends_on:
+      vector-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 45s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+    networks:
+      - smart-support-network
+    tmpfs:
+      - /tmp/models:size=1G
+      - /tmp/hf_cache:size=500M
+
+  # API Gateway Service - Lightweight
+  api-gateway:
+    build: ./api-gateway
+    container_name: smart-support-api
+    ports:
+      - "8002:8002"
+    environment:
+      - RAG_SERVICE_URL=http://rag-service:8001
+      - CORS_ORIGINS=http://localhost:3000,http://frontend:3000
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.3'
+        reservations:
+          memory: 256M
+          cpus: '0.1'
+    depends_on:
+      rag-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - smart-support-network
+
+  # Frontend Service - Lightweight
+  frontend:
+    build: ./frontend
+    container_name: smart-support-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8002
+      - REACT_APP_ENV=development
+      - NODE_OPTIONS=--max-old-space-size=512
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.2'
+        reservations:
+          memory: 256M
+          cpus: '0.1'
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - smart-support-network
+
+volumes:
+  vector_data:
+    driver: local
+
+networks:
+  smart-support-network:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "true"
+      com.docker.network.bridge.enable_ip_masquerade: "true"
